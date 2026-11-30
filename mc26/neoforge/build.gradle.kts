@@ -1,6 +1,6 @@
 plugins {
     java
-    id("net.neoforged.moddev") version "2.0.148"
+    id("net.neoforged.moddev") version "2.0.149"
 }
 
 val repositoryRoot = rootProject.extra["repositoryRoot"] as File

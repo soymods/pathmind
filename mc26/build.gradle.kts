@@ -79,6 +79,7 @@ val sharedSourceTransforms = linkedMapOf(
     "Item spawnEgg = SpawnEggItem.byId(entityType);" to
         "Item spawnEgg = SpawnEggItem.byId(entityType).map(holder -> holder.value()).orElse(null);"
 )
+val is26_4 = minecraftVersion == "26.4" || minecraftVersion.startsWith("26.4.")
 val sourceTransformVersion = if (minecraftVersion.startsWith("26.1.")) "26.1" else minecraftVersion
 val release26_2SourceTransforms = linkedMapOf(
     "this.minecraft.setScreen(" to "this.minecraft.gui.setScreen(",
@@ -103,13 +104,13 @@ val release26_2SourceTransforms = linkedMapOf(
 val versionSourceTransforms: Map<String, String> = when (sourceTransformVersion) {
     "26.1" -> emptyMap()
     "26.2" -> release26_2SourceTransforms
-    "26.3" -> release26_2SourceTransforms
+    "26.3", "26.4.1" -> release26_2SourceTransforms
     else -> throw GradleException("No source-transform contract for Minecraft $minecraftVersion")
 }
 // Minecraft 26.3 replaced GLFW with SDL. Rewrite the authored GLFW input surface
-// onto the 26.3 InputConstants/SDL API. Only 26.3 needs this; the 26.1/26.2 rows
-// still ship GLFW.
-val mc26SdlSourceTransforms: Map<String, String> = if (sourceTransformVersion == "26.3") {
+// onto the 26.3 InputConstants/SDL API. 26.3 and later need this; the 26.1/26.2
+// rows still ship GLFW.
+val mc26SdlSourceTransforms: Map<String, String> = if (sourceTransformVersion == "26.3" || is26_4) {
     val transforms = linkedMapOf<String, String>()
     val swingDefault = "net.minecraft.world.item.component.SwingAnimation.DEFAULT"
 
@@ -197,11 +198,67 @@ val mc26SdlSourceTransforms: Map<String, String> = if (sourceTransformVersion ==
 } else {
     emptyMap()
 }
+// 26.4 reads the mouse and partial tick from GuiGraphicsExtractor instead of passing them down
+// the widget tree, dropped the DeltaTracker from HUD extraction, and removed Mth.clamp.
+val release26_4SourceTransforms: Map<String, String> = if (is26_4) {
+    val transforms = linkedMapOf<String, String>()
+    val oldArguments = "GuiGraphicsExtractor context, int mouseX, int mouseY, float delta"
+    val mouseLocals = "int mouseX = context.mouseX(); int mouseY = context.mouseY(); float delta = context.partialTicks();"
+    listOf(
+        "public void extractRenderState",
+        "public void extractWidgetRenderState",
+        "protected void extractContents"
+    ).forEach { method ->
+        transforms["$method($oldArguments) {"] = "$method(GuiGraphicsExtractor context) { $mouseLocals"
+    }
+    listOf("super", "parent", "self").forEach { receiver ->
+        transforms["$receiver.extractRenderState(context, mouseX, mouseY, delta)"] = "$receiver.extractRenderState(context)"
+    }
+    // Embedded widgets may be drawn with a hidden or remapped mouse; Mc26Widgets preserves that.
+    mapOf(
+        "screen.publishDescriptionField" to "mouseX, mouseY, 0f",
+        "settingsNodeSearchField" to "mouseX, mouseY, 0.0f",
+        "searchField" to "mouseX, mouseY, 0.0f"
+    ).forEach { (field, arguments) ->
+        transforms["$field.extractRenderState(context, $arguments)"] =
+            "com.pathmind.compat.Mc26Widgets.extract($field, context, mouseX, mouseY)"
+    }
+    transforms["field.extractRenderState(context, transformedMouseX, transformedMouseY, delta)"] =
+        "com.pathmind.compat.Mc26Widgets.extract(field, context, transformedMouseX, transformedMouseY)"
+    listOf("0f", "delta").forEach { partialTick ->
+        transforms["field.extractRenderState(context, mouseX, mouseY, $partialTick)"] =
+            "com.pathmind.compat.Mc26Widgets.extract(field, context, mouseX, mouseY)"
+    }
+
+    // Mixin descriptors and handler signatures.
+    transforms["extractRenderStateWithTooltipAndSubtitles(context, mouseX, mouseY, delta)"] =
+        "extractRenderStateWithTooltipAndSubtitles(context)"
+    transforms["(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V"] = "(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"
+    transforms["($oldArguments, CallbackInfo ci)"] = "(GuiGraphicsExtractor context, CallbackInfo ci)"
+    transforms["render((ChatScreen) (Object) this, context, mouseX, mouseY)"] =
+        "render((ChatScreen) (Object) this, context, context.mouseX(), context.mouseY())"
+    transforms["(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V"] =
+        "(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"
+    transforms["            DeltaTracker deltaTracker,"] = ""
+    transforms["(graphics, deltaTracker) -> fireFabricEvent"] = "graphics -> fireFabricEvent"
+
+    transforms["net.minecraft.util.Mth.clamp("] = "com.pathmind.compat.Mc26Math.clamp("
+    transforms["Mth.clamp("] = "com.pathmind.compat.Mc26Math.clamp("
+
+    transforms
+} else {
+    emptyMap()
+}
+// Highest precedence first: 26.4 keeps the 26.3 SDL helpers and only replaces what changed.
+extra["sourceOverlayFamilies"] = listOfNotNull(
+    manifestValue("compatibility_family"),
+    "mc-26.3".takeIf { is26_4 }
+)
 extra["mc26SharedSourceTransforms"] = sharedSourceTransforms
 extra["mc26VersionSourceTransforms"] = versionSourceTransforms
-extra["mc26SdlSourceTransforms"] = mc26SdlSourceTransforms
-extra["mc26SourceTransforms"] = sharedSourceTransforms + mc26SdlSourceTransforms + versionSourceTransforms
-extra["mc26SourceTransformRevision"] = 16
+extra["mc26SdlSourceTransforms"] = mc26SdlSourceTransforms + release26_4SourceTransforms
+extra["mc26SourceTransforms"] = sharedSourceTransforms + mc26SdlSourceTransforms + versionSourceTransforms + release26_4SourceTransforms
+extra["mc26SourceTransformRevision"] = 17
 
 subprojects {
     group = repositoryProperties.getProperty("maven_group")

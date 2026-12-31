@@ -3,7 +3,9 @@ package com.pathmind.util;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.lang.reflect.Constructor;
 import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
 
 /**
  * Bridges NativeImageBackedTexture constructor differences across 1.21.x targets.
@@ -12,7 +14,12 @@ public final class TextureCompatibilityBridge {
     private TextureCompatibilityBridge() {
     }
 
-    public static DynamicTexture createNativeImageBackedTexture(String debugName, NativeImage image) {
+    /** Registers {@code image} under {@code id} and takes ownership of it. */
+    public static void registerNativeImage(Minecraft client, Identifier id, String debugName, NativeImage image) {
+        client.getTextureManager().register(id, createNativeImageBackedTexture(debugName, image));
+    }
+
+    private static DynamicTexture createNativeImageBackedTexture(String debugName, NativeImage image) {
         if (image == null) {
             return null;
         }

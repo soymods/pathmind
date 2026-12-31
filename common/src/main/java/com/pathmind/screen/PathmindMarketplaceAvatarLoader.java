@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
 final class PathmindMarketplaceAvatarLoader {
@@ -142,9 +141,8 @@ final class PathmindMarketplaceAvatarLoader {
         if (client == null || image == null) {
             return null;
         }
-        DynamicTexture texture = TextureCompatibilityBridge.createNativeImageBackedTexture("pathmind_marketplace_avatar", image);
         Identifier id = Identifier.fromNamespaceAndPath("pathmind", "textures/dynamic/marketplace_avatar_" + Integer.toHexString(avatarUrl.hashCode()));
-        client.getTextureManager().register(id, texture);
+        TextureCompatibilityBridge.registerNativeImage(client, id, "pathmind_marketplace_avatar", image);
         return id;
     }
 }

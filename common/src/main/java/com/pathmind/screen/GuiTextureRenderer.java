@@ -221,6 +221,15 @@ final class GuiTextureRenderer {
         }
 
         static RendererBackend tryCreate() {
+            // 26.4 draws GUI textures through GuiPipeline instead of a RenderPipeline constant.
+            Class<?> guiPipelineClass = tryLoadClass("net.minecraft.client.gui.GuiPipeline");
+            if (guiPipelineClass != null) {
+                try {
+                    return create(guiPipelineClass, guiPipelineClass.getField("TEXTURED").get(null));
+                } catch (ReflectiveOperationException exception) {
+                    return null;
+                }
+            }
             Class<?> pipelineClass = tryLoadClass(
                 "com.mojang.blaze3d.pipeline.RenderPipeline",
                 "com.mojang.renderpearl.api.pipeline.RenderPipeline"
@@ -237,19 +246,22 @@ final class GuiTextureRenderer {
                 return null;
             }
             try {
-                Object pipeline = locateGuiPipeline(pipelinesClass, pipelineClass);
-                if (pipeline == null) {
-                    return null;
-                }
-                Method drawTextureMethod = findDrawTextureMethod(pipelineClass);
-                Method drawGuiTextureMethod = findDrawGuiTextureMethod(pipelineClass);
-                if (drawTextureMethod == null && drawGuiTextureMethod == null) {
-                    return null;
-                }
-                return new PipelineBackend(pipeline, drawGuiTextureMethod, drawTextureMethod);
+                return create(pipelineClass, locateGuiPipeline(pipelinesClass, pipelineClass));
             } catch (IllegalAccessException exception) {
                 return null;
             }
+        }
+
+        private static RendererBackend create(Class<?> pipelineClass, Object pipeline) {
+            if (pipeline == null) {
+                return null;
+            }
+            Method drawTextureMethod = findDrawTextureMethod(pipelineClass);
+            Method drawGuiTextureMethod = findDrawGuiTextureMethod(pipelineClass);
+            if (drawTextureMethod == null && drawGuiTextureMethod == null) {
+                return null;
+            }
+            return new PipelineBackend(pipeline, drawGuiTextureMethod, drawTextureMethod);
         }
 
         private static Object locateGuiPipeline(Class<?> pipelinesClass, Class<?> pipelineClass) throws IllegalAccessException {
